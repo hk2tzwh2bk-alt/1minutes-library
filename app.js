@@ -1,37 +1,23 @@
 const $ = (s) => document.querySelector(s);
 const READ_KEY = "ippun-library:read";
 const read = new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]"));
-const saveRead = () => localStorage.setItem(READ_KEY, JSON.stringify([...read]));
 
 let data = { genres: [], stories: [] };
 let genre = "すべて";
 let listScroll = 0;
 
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const tabColor = (g) => `var(--g-${g}, #fbfbf6)`;
-const tabX = (id) => `${1 + (parseInt(id.slice(-3), 10) * 37) % 55}%`; // 見出しタブを少しずつずらす
 const filtered = () => (genre === "すべて" ? data.stories : data.stories.filter((s) => s.genre === genre));
 
-function renderTabs() {
+function renderList() {
   const names = ["すべて", ...data.genres.filter((g) => data.stories.some((s) => s.genre === g))];
   $("#genre-tabs").innerHTML = names.map((g) =>
-    `<li><button type="button" data-genre="${esc(g)}" aria-pressed="${g === genre}" style="--tab:${g === "すべて" ? "#fbfbf6" : tabColor(g)}">${esc(g)}</button></li>`
-  ).join("");
-}
-
-function renderList() {
-  const list = filtered();
-  $("#count").textContent = genre === "すべて" ? `${list.length}話` : `${genre}　${list.length}話`;
-  $("#cards").innerHTML = list.map((s) => `
-    <li class="card${read.has(s.id) ? " read" : ""}" style="--tab:${tabColor(s.genre)};--tab-x:${tabX(s.id)}">
-      <span class="card-tab">${esc(s.genre)}</span>
-      <a href="#/story/${s.id}">
-        <div class="card-meta"><span></span><span>約1分</span></div>
-        <p class="card-first">${esc(s.firstLine)}</p>
-        ${read.has(s.id) ? '<span class="read-stamp">読了</span>' : ""}
-        <span class="card-hole" aria-hidden="true"></span>
-      </a>
-    </li>`).join("");
+    `<li><button type="button" data-genre="${esc(g)}" aria-pressed="${g === genre}">${esc(g)}</button></li>`).join("");
+  $("#cards").innerHTML = filtered().map((s) => `
+    <li${read.has(s.id) ? ' class="read"' : ""}><a href="#/story/${s.id}">
+      ${genre === "すべて" ? `<span class="genre">${esc(s.genre)}</span>` : ""}
+      <p class="first">${esc(s.firstLine)}</p>
+    </a></li>`).join("");
 }
 
 function renderStory(id) {
@@ -39,32 +25,16 @@ function renderStory(id) {
   const i = list.findIndex((s) => s.id === id);
   const s = list[i];
   if (!s) { location.hash = "#/"; return; }
-  read.add(s.id); saveRead();
-  const prev = list[i - 1], next = list[i + 1];
+  read.add(s.id); localStorage.setItem(READ_KEY, JSON.stringify([...read]));
   const link = (t, label) => t ? `<a href="#/story/${t.id}">${label}</a>` : `<a aria-disabled="true">${label}</a>`;
   $("#story-view").innerHTML = `
-    <a class="back" href="#/">一覧に戻る</a>
-    <article class="sheet" style="--tab:${tabColor(s.genre)};--tab-x:${tabX(s.id)}">
-      <span class="card-tab">${esc(s.genre)}</span>
-      <header class="sheet-head">
-        <p class="sheet-meta">約1分（${s.length}字）</p>
-        <h1>${esc(s.title)}</h1>
-      </header>
+    <article class="story">
+      <h1>${esc(s.genre)}<span>${esc(s.title)}</span></h1>
       <div class="body">
-        ${s.body.map((p, j) => `<p${j === 0 ? ' class="first"' : ""}${/^[「『（]/.test(p) ? " data-quote" : ""}>${esc(p)}</p>`).join("")}
+        ${s.body.map((p, j) => `<p${j === 0 ? ' class="lead"' : /^[「『（]/.test(p) ? " data-quote" : ""}>${esc(p)}</p>`).join("")}
       </div>
-      <p class="seed-stamp" title="このお話の発想の種">種 ${s.seed}：${esc(s.seedWord)}</p>
     </article>
-    <nav class="pager" aria-label="ほかのお話">
-      ${link(prev, "前の話")}
-      <button type="button" id="random">おまかせ</button>
-      ${link(next, "次の話")}
-    </nav>`;
-  $("#random").addEventListener("click", () => {
-    const pool = data.stories.filter((t) => t.id !== s.id && !read.has(t.id));
-    const from = pool.length ? pool : data.stories.filter((t) => t.id !== s.id);
-    location.hash = `#/story/${from[Math.floor(Math.random() * from.length)].id}`;
-  });
+    <nav class="pager" aria-label="ほかのお話">${link(list[i - 1], "前の話")}${link(list[i + 1], "次の話")}</nav>`;
 }
 
 function route() {
@@ -77,7 +47,7 @@ function route() {
       document.title = `${data.stories.find((s) => s.id === m[1])?.title ?? ""}｜1分ライブラリー`;
     } else {
       $("#story-view").hidden = true; $("#list-view").hidden = false;
-      renderTabs(); renderList(); scrollTo(0, listScroll);
+      renderList(); scrollTo(0, listScroll);
       document.title = "1分ライブラリー";
     }
   };
@@ -88,8 +58,7 @@ function route() {
 $("#genre-tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-genre]");
   if (!b) return;
-  genre = b.dataset.genre; listScroll = 0;
-  renderTabs(); renderList();
+  genre = b.dataset.genre; listScroll = 0; renderList();
 });
 
 try {
@@ -99,5 +68,5 @@ try {
   addEventListener("hashchange", route);
   route();
 } catch {
-  $("#cards").innerHTML = '<li class="count">お話を読み込めませんでした。通信を確かめて、ページを再読み込みしてください。</li>';
+  $("#cards").innerHTML = '<li><p class="first">読み込めませんでした。再読み込みしてください。</p></li>';
 }
